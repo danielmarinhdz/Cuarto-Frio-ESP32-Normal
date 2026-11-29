@@ -1,0 +1,346 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ botones.estadisticas }} - Cuarto frío</title>
+  <script src="{% static 'sensores/chart.umd.min.js' %}"></script>
+  <script src="{% static 'sensores/grafica_comun.js' %}"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    h1 { margin: 0; }
+    h2 { margin: 0 0 12px; font-size: 1.2rem; color: #cbd5e1; }
+    .enlace {
+      color: #e2e8f0; background: #1e293b; padding: 10px 16px;
+      border-radius: 8px; text-decoration: none; white-space: nowrap;
+    }
+    .enlace:hover { background: #334155; }
+    .bloque { background: #1e293b; border-radius: 12px; padding: 20px; margin-top: 16px; }
+    .controles { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+    .controles label { display: flex; flex-direction: column; font-size: 0.85rem; color: #94a3b8; gap: 4px; }
+    button, input, select {
+      font: inherit; color: #e2e8f0; background: #0f172a;
+      border: 1px solid #334155; border-radius: 8px; padding: 8px 12px;
+    }
+    button { cursor: pointer; }
+    button:hover { background: #334155; }
+    button.activo { background: #2563eb; border-color: #2563eb; }
+    .grupo { display: flex; gap: 8px; flex-wrap: wrap; }
+    #mensaje { margin-top: 12px; color: #fca5a5; }
+    .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; }
+    .dato { background: #1e293b; border-radius: 12px; padding: 16px; }
+    .dato h3 { margin: 0 0 8px; font-size: 0.95rem; color: #94a3b8; }
+    .dato .grande { font-size: 1.6rem; font-weight: 700; }
+    .dato .chico { color: #94a3b8; font-size: 0.85rem; margin-top: 4px; }
+    .grafica { position: relative; height: 420px; }
+    .encabezado-grafica { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .encabezado-grafica h2 { margin: 0; }
+    .leyenda-interrupcion { color: #fca5a5; font-size: 0.85rem; margin-top: 8px; }
+    .nota-grafica { color: #94a3b8; font-size: 0.85rem; margin-top: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid #334155; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: #94a3b8; font-weight: 600; background: #1e293b; }
+    #tabla thead { position: sticky; top: 0; }
+    #tabla th, #tabla td { white-space: nowrap; }
+    th.seccion { text-align: center; color: #cbd5e1; }
+    th.separador, td.separador { border-left: 1px solid #334155; }
+    .nota-tabla { color: #94a3b8; font-size: 0.85rem; margin-top: 8px; }
+    .scroll { max-height: 420px; overflow: auto; }
+    .vacio { color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>{{ botones.estadisticas }}</h1>
+    <a class="enlace" href="/">Volver al panel</a>
+  </header>
+
+  <div class="bloque">
+    <div class="controles">
+      <div class="grupo" id="rangos">
+        <button data-horas="1">Última hora</button>
+        <button data-horas="24" class="activo">24 horas</button>
+        <button data-horas="168">7 días</button>
+        <button data-horas="720">30 días</button>
+      </div>
+      <label>Desde <input type="datetime-local" id="desde"></label>
+      <label>Hasta <input type="datetime-local" id="hasta"></label>
+      <button id="consultar">Consultar rango</button>
+      <label>Es interrupción si no hay datos por más de
+        <select id="umbral">
+          <option value="60">1 minuto</option>
+          <option value="300" selected>5 minutos</option>
+          <option value="900">15 minutos</option>
+          <option value="3600">1 hora</option>
+        </select>
+      </label>
+    </div>
+    <div id="mensaje"></div>
+  </div>
+
+  <div class="resumen" id="resumen"></div>
+
+  <div class="bloque">
+    <div class="encabezado-grafica">
+      <h2>Gráfica</h2>
+      {% include "sensores/_botones_grafica.html" %}
+    </div>
+    <div class="grafica"><canvas id="grafica"></canvas></div>
+    <div class="nota-grafica" id="nota-promedio"></div>
+    <div class="leyenda-interrupcion">Las franjas rojas son interrupciones de datos: periodos sin lecturas, posible apagón o desconexión.</div>
+  </div>
+
+  <div class="bloque">
+    <h2>Interrupciones de datos detectadas</h2>
+    <div id="interrupciones"></div>
+  </div>
+
+  <div class="bloque">
+    <h2 id="titulo-tabla">Lecturas</h2>
+    <div class="scroll"><div id="tabla"></div></div>
+    <div class="nota-tabla">"--" = ese sensor no respondió en esa lectura (aparece en rojo en el panel).</div>
+  </div>
+
+  {{ nombres|json_script:"nombres" }}
+  {{ presencias|json_script:"presencias" }}
+  <script>
+    const NOMBRES = JSON.parse(document.getElementById("nombres").textContent);
+    const PRESENCIAS = JSON.parse(document.getElementById("presencias").textContent);
+    const SENSORES = Object.keys(NOMBRES).map(Number);
+    let datos = null;
+    let presetHoras = 24;
+    let variable = "temp";
+    let seccion = 0;                     // 0 = todas las secciones
+
+    function fmt(iso) {
+      return new Date(iso).toLocaleString("es-MX", {
+        day: "numeric", month: "short",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      });
+    }
+
+    function duracion(seg) {
+      const h = Math.floor(seg / 3600);
+      const m = Math.floor((seg % 3600) / 60);
+      const s = seg % 60;
+      if (h) return h + " h " + m + " min";
+      if (m) return m + " min " + s + " s";
+      return s + " s";
+    }
+
+    function aInput(d) {
+      const p = (n) => String(n).padStart(2, "0");
+      return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+        "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+    }
+
+    function num(v) {
+      return v === null || v === undefined ? "--" : v.toFixed(1);
+    }
+
+    async function consultar(desde, hasta) {
+      const mensaje = document.getElementById("mensaje");
+      mensaje.textContent = "";
+      document.getElementById("desde").value = aInput(desde);
+      document.getElementById("hasta").value = aInput(hasta);
+
+      const umbral = document.getElementById("umbral").value;
+      const url = "/api/historial/?desde=" + encodeURIComponent(desde.toISOString()) +
+        "&hasta=" + encodeURIComponent(hasta.toISOString()) +
+        "&umbral=" + umbral;
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          mensaje.textContent = "No se pudo consultar ese rango. Revisa que 'Desde' sea anterior a 'Hasta'.";
+          return;
+        }
+        datos = await resp.json();
+        pintar();
+      } catch (e) {
+        mensaje.textContent = "No se pudo conectar con el servidor.";
+      }
+    }
+
+    function consultarPreset(horas) {
+      presetHoras = horas;
+      const hasta = new Date();
+      const desde = new Date(hasta.getTime() - horas * 3600 * 1000);
+      consultar(desde, hasta);
+    }
+
+    function pintar() {
+      pintarResumen();
+      pintarGrafica();
+      pintarInterrupciones();
+      pintarTabla();
+    }
+
+    function pintarResumen() {
+      const r = datos.resumen;
+      const mayor = datos.interrupciones.reduce((m, h) => Math.max(m, h.segundos), 0);
+      const reducido = "Gráfica: un punto por cada " + GraficaComun.textoIntervalo(datos.intervalo);
+      document.getElementById("resumen").innerHTML =
+        '<div class="dato"><h3>Lecturas en el rango</h3><div class="grande">' + datos.total +
+        '</div><div class="chico">' + reducido + '</div></div>' +
+        '<div class="dato"><h3>Interrupciones de datos</h3><div class="grande">' + datos.interrupciones.length +
+        '</div><div class="chico">' + (mayor ? "El mayor: " + duracion(mayor) : "Sin interrupciones largas") + '</div></div>' +
+        // Una tarjeta por sensor; solo cuentan sus lecturas con ok verdadero
+        SENSORES.map((n) =>
+          '<div class="dato"><h3>' + NOMBRES[n] + ' (°C)</h3><div class="grande">' + num(r["temp_" + n + "_prom"]) +
+          ' prom.</div><div class="chico">mín ' + num(r["temp_" + n + "_min"]) + ' · máx ' + num(r["temp_" + n + "_max"]) + '</div></div>'
+        ).join("");
+    }
+
+    const sombreaInterrupciones = {
+      id: "sombreaInterrupciones",
+      beforeDatasetsDraw(chart) {
+        if (!datos) return;
+        const { ctx, chartArea, scales } = chart;
+        ctx.save();
+        ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+        for (const h of datos.interrupciones) {
+          let x1 = scales.x.getPixelForValue(new Date(h.desde).getTime());
+          let x2 = scales.x.getPixelForValue(new Date(h.hasta).getTime());
+          x1 = Math.max(x1, chartArea.left);
+          x2 = Math.min(x2, chartArea.right);
+          if (x2 > x1) {
+            ctx.fillRect(x1, chartArea.top, x2 - x1, chartArea.bottom - chartArea.top);
+          }
+        }
+        ctx.restore();
+      }
+    };
+
+    // El dibujo (promedios, eje, huecos, botones) es el mismo que en la página "Gráfica"
+    const grafica = GraficaComun.crear(document.getElementById("grafica"), {
+      formatoEjeX: (v) => new Date(v).toLocaleString("es-MX", {
+        day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false
+      }),
+      tituloTooltip: (x) => fmt(x) + " (promedio de " + GraficaComun.textoIntervalo(datos.intervalo) + ")",
+      unidad: () => (variable === "temp" ? "°C" : "%"),
+      plugins: [sombreaInterrupciones]
+    });
+
+    function pintarGrafica() {
+      // Las interrupciones vienen de las lecturas originales. Se corta la línea cuando
+      // una interrupción termina después del inicio del siguiente punto.
+      const huecos = datos.interrupciones.map((h) => [Date.parse(h.desde), Date.parse(h.hasta)]);
+      GraficaComun.dibujar(grafica, {
+        nombres: NOMBRES,
+        seccion: seccion,
+        variable: variable,
+        puntos: GraficaComun.puntosDeServidor(datos.puntos),
+        hayCorte: (previo, x) => huecos.some(([desde, hasta]) => desde < x && hasta >= x),
+        xMin: Date.parse(datos.desde),
+        xMax: Date.parse(datos.hasta)
+      });
+      document.getElementById("nota-promedio").textContent =
+        "Cada punto de la gráfica es el promedio de " + GraficaComun.textoIntervalo(datos.intervalo) +
+        ". Las tarjetas, las interrupciones y la tabla usan las lecturas originales.";
+    }
+
+    function pintarInterrupciones() {
+      const cont = document.getElementById("interrupciones");
+      if (datos.interrupciones.length === 0) {
+        cont.innerHTML = '<div class="vacio">Sin interrupciones: no hubo pausas mayores al tiempo elegido.</div>';
+        return;
+      }
+      let filas = "";
+      for (const h of datos.interrupciones) {
+        filas += "<tr><td>" + fmt(h.desde) + "</td><td>" + fmt(h.hasta) +
+          "</td><td>" + duracion(h.segundos) + "</td></tr>";
+      }
+      cont.innerHTML = "<table><thead><tr><th>Último dato antes</th><th>Primer dato después</th><th>Duración</th></tr></thead><tbody>" +
+        filas + "</tbody></table>";
+    }
+
+    function pintarTabla() {
+      const cont = document.getElementById("tabla");
+      const titulo = document.getElementById("titulo-tabla");
+      if (datos.ultimas.length === 0) {
+        titulo.textContent = "Lecturas";
+        cont.innerHTML = '<div class="vacio">Sin lecturas en este rango.</div>';
+        return;
+      }
+      titulo.textContent = "Lecturas más recientes del rango (" + datos.ultimas.length + " de " + datos.total + ")";
+      const si = (b) => (b ? "Sí" : "No");
+      const numPres = Object.keys(PRESENCIAS);
+      let filas = "";
+      for (const l of datos.ultimas) {
+        filas += "<tr><td>" + fmt(l.recibido_en) + "</td>";
+        for (const n of SENSORES) {
+          // Si el sensor no respondió (ok falso), temp y hum vienen vacíos -> "--"
+          filas += '<td class="separador">' + num(l["temp_" + n]) + "</td><td>" + num(l["hum_" + n]) + "</td>";
+        }
+        numPres.forEach((p, i) => {
+          filas += "<td" + (i === 0 ? ' class="separador"' : "") + ">" + si(l["presencia_" + p]) + "</td>";
+        });
+        filas += "</tr>";
+      }
+      // Encabezado en dos filas: nombre de cada sección arriba, Temperatura / Humedad abajo
+      let arriba = '<th rowspan="2">Hora</th>';
+      let abajo = "";
+      for (const n of SENSORES) {
+        arriba += '<th class="seccion separador" colspan="2">' + NOMBRES[n] + "</th>";
+        abajo += '<th class="separador">Temp. (°C)</th><th>Hum. (%)</th>';
+      }
+      arriba += '<th class="seccion separador" colspan="' + numPres.length + '">Presencia</th>';
+      numPres.forEach((p, i) => {
+        abajo += "<th" + (i === 0 ? ' class="separador"' : "") + ">" + PRESENCIAS[p] + "</th>";
+      });
+      cont.innerHTML = "<table><thead><tr>" + arriba + "</tr><tr>" + abajo + "</tr></thead><tbody>" +
+        filas + "</tbody></table>";
+    }
+
+    // Botones de rango rápido
+    document.querySelectorAll("#rangos button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#rangos button").forEach((x) => x.classList.remove("activo"));
+        b.classList.add("activo");
+        consultarPreset(Number(b.dataset.horas));
+      });
+    });
+
+    // Rango personalizado
+    document.getElementById("consultar").addEventListener("click", () => {
+      const d = document.getElementById("desde").value;
+      const h = document.getElementById("hasta").value;
+      if (!d || !h) {
+        document.getElementById("mensaje").textContent = "Elige las dos fechas.";
+        return;
+      }
+      document.querySelectorAll("#rangos button").forEach((x) => x.classList.remove("activo"));
+      presetHoras = null;
+      consultar(new Date(d), new Date(h));
+    });
+
+    // Botones de la gráfica: temperatura / humedad y qué sección ver (se combinan)
+    const redibujar = () => { if (datos) pintarGrafica(); };
+    GraficaComun.conectarBotones("#variables", (b) => { variable = b.dataset.var; }, redibujar);
+    GraficaComun.conectarBotones("#secciones-botones", (b) => { seccion = Number(b.dataset.seccion); }, redibujar);
+
+    // Cambiar el umbral vuelve a consultar el mismo rango
+    document.getElementById("umbral").addEventListener("change", () => {
+      const d = document.getElementById("desde").value;
+      const h = document.getElementById("hasta").value;
+      if (d && h) consultar(new Date(d), new Date(h));
+    });
+
+    consultarPreset(24);
+    setInterval(() => {
+      const el = document.activeElement;
+      const editando = el && (el.tagName === "INPUT" || el.tagName === "SELECT");
+      if (presetHoras && !editando) consultarPreset(presetHoras);
+    }, 30000);
+  </script>
+</body>
+</html>

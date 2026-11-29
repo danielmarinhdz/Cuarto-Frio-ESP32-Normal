@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cuarto frío</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    h1 { margin: 0 0 4px; }
+    #estado { color: #94a3b8; }
+    #estado.sin-datos { color: #fca5a5; font-weight: 600; }
+    .enlace {
+      color: #e2e8f0;
+      background: #1e293b;
+      padding: 10px 16px;
+      border-radius: 8px;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .enlace:hover { background: #334155; }
+    .enlaces { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    /* Una fila por radar de presencia: sus 2 secciones de temperatura + la presencia */
+    .grupo-panel {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 2fr 2fr 1fr;
+      gap: 16px;
+      margin-top: 16px;
+      padding: 16px;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+    }
+    .cuarto {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    h2.seccion { margin: 0 0 12px; font-size: clamp(1rem, 1.4vw, 1.3rem); color: #cbd5e1; }
+    .tarjetas {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .cuarto.presencia .tarjetas { grid-template-columns: 1fr; }
+    .tarjeta {
+      background: #1e293b;
+      border-radius: 12px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      transition: background 0.3s;
+    }
+    .tarjeta h3 {
+      margin: 0 0 12px;
+      font-size: clamp(0.95rem, 1.2vw, 1.3rem);
+      color: #94a3b8;
+    }
+    .valor { font-size: clamp(1.8rem, 3.4vw, 4rem); font-weight: 700; }
+    .presencia .valor { font-size: clamp(1.4rem, 2.2vw, 2.6rem); }
+    .alerta { background: #7f1d1d; }
+
+    .estado-sensor {
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-left: 8px;
+      vertical-align: middle;
+      white-space: nowrap;
+      background: #334155;
+      color: #cbd5e1;
+    }
+    .estado-sensor.conectado { background: #14532d; color: #bbf7d0; }
+    .estado-sensor.desconectado { background: #dc2626; color: #ffffff; }
+    .tarjeta.desconectado { background: #7f1d1d; }
+    .tarjeta.desconectado .valor { color: #fca5a5; }
+
+    @media (max-width: 1100px) {
+      .grupo-panel { grid-template-columns: 1fr 1fr; }
+      .cuarto.presencia { grid-column: 1 / -1; }
+    }
+    @media (max-width: 700px) {
+      .grupo-panel { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Cuarto frío</h1>
+      <div id="estado">Conectando...</div>
+    </div>
+    <div class="enlaces">
+      <a class="enlace" href="/grafica/">Gráfica de temperatura y humedad</a>
+      <a class="enlace" href="/datos/">{{ botones.base_datos }}</a>
+      <a class="enlace" href="/historial/">{{ botones.estadisticas }}</a>
+    </div>
+  </header>
+
+  {% for grupo in grupos %}
+  <div class="grupo-panel">
+    {% for numero, nombre in grupo.sensores %}
+    <div class="cuarto">
+      <h2 class="seccion">{{ nombre }} <span class="estado-sensor" id="estado-sensor_{{ numero }}">Sin datos</span></h2>
+      <div class="tarjetas">
+        <div class="tarjeta" id="tarjeta-temp_{{ numero }}"><h3>Temperatura</h3><div class="valor" id="temp_{{ numero }}">--</div></div>
+        <div class="tarjeta" id="tarjeta-hum_{{ numero }}"><h3>Humedad</h3><div class="valor" id="hum_{{ numero }}">--</div></div>
+      </div>
+    </div>
+    {% endfor %}
+    <div class="cuarto presencia">
+      <h2 class="seccion">Presencia</h2>
+      <div class="tarjetas">
+        <div class="tarjeta" id="tarjeta-presencia_{{ grupo.presencia }}"><h3>{{ grupo.zona }}</h3><div class="valor" id="presencia_{{ grupo.presencia }}">--</div></div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  {{ nombres|json_script:"nombres" }}
+  {{ presencias|json_script:"presencias" }}
+  <script>
+    // Números de los sensores de temperatura (1 a 4) y de presencia (1 y 2)
+    const SENSORES = Object.keys(JSON.parse(document.getElementById("nombres").textContent)).map(Number);
+    const PRESENCIAS = Object.keys(JSON.parse(document.getElementById("presencias").textContent)).map(Number);
+    const LIMITE_SIN_DATOS_SEG = 60;
+    const LIMITE_SENSOR_SEG = 10;
+    const estado = document.getElementById("estado");
+    const fuente = new EventSource("/api/stream/");
+    let ultimaLectura = null;
+    let datos = null;
+    let conectado = true;
+
+    function tiempoTranscurrido(seg) {
+      if (seg < 60) return "hace " + seg + " s";
+      if (seg < 3600) return "hace " + Math.floor(seg / 60) + " min";
+      return "hace " + Math.floor(seg / 3600) + " h " + Math.floor((seg % 3600) / 60) + " min";
+    }
+
+    function actualizarEstado() {
+      if (!conectado) {
+        estado.textContent = "Conexión perdida, reintentando...";
+        estado.classList.add("sin-datos");
+        return;
+      }
+      if (ultimaLectura === null) return;
+      const seg = Math.max(0, Math.round((Date.now() - ultimaLectura.getTime()) / 1000));
+      const fecha = ultimaLectura.toLocaleString("es-MX", {
+        day: "numeric", month: "short",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hour12: false
+      });
+      estado.textContent = "Última lectura: " + fecha + " (" + tiempoTranscurrido(seg) + ")";
+      estado.classList.toggle("sin-datos", seg > LIMITE_SIN_DATOS_SEG);
+    }
+
+    function mostrarSensores() {
+      if (datos === null) return;
+      const seg = (Date.now() - ultimaLectura.getTime()) / 1000;
+      const sinComunicacion = seg > LIMITE_SENSOR_SEG;
+
+      // Cada sensor de temperatura: en rojo si no responde (ok falso) o si la ESP32 no manda nada
+      for (const n of SENSORES) {
+        const desconectado = sinComunicacion || datos["ok_" + n] !== true;
+
+        const etiqueta = document.getElementById("estado-sensor_" + n);
+        etiqueta.textContent = sinComunicacion
+          ? "Sin comunicación con la ESP32"
+          : (desconectado ? "Sensor desconectado" : "Conectado");
+        etiqueta.className = "estado-sensor " + (desconectado ? "desconectado" : "conectado");
+
+        for (const tipo of ["temp", "hum"]) {
+          document.getElementById("tarjeta-" + tipo + "_" + n).className =
+            "tarjeta" + (desconectado ? " desconectado" : "");
+        }
+        document.getElementById("temp_" + n).textContent =
+          desconectado ? "--" : datos["temp_" + n] + " °C";
+        document.getElementById("hum_" + n).textContent =
+          desconectado ? "--" : datos["hum_" + n] + " %";
+      }
+
+      for (const n of PRESENCIAS) {
+        const hayAlguien = !sinComunicacion && datos["presencia_" + n];
+        document.getElementById("presencia_" + n).textContent =
+          sinComunicacion ? "--" : (hayAlguien ? "Hay alguien" : "Nadie");
+        document.getElementById("tarjeta-presencia_" + n).className =
+          "tarjeta" + (hayAlguien ? " alerta" : "");
+      }
+    }
+
+    fuente.onmessage = (evento) => {
+      datos = JSON.parse(evento.data);
+      conectado = true;
+      ultimaLectura = new Date(datos.recibido_en);
+      mostrarSensores();
+      actualizarEstado();
+    };
+
+    fuente.onerror = () => {
+      conectado = false;
+      actualizarEstado();
+    };
+
+    setInterval(() => {
+      mostrarSensores();
+      actualizarEstado();
+    }, 1000);
+  </script>
+</body>
+</html>
