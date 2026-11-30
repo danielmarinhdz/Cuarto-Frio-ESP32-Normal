@@ -36,5 +36,8 @@
   ],
   "idf.flashType": "UART",
   "idf.port": "/dev/ttyUSB0",
-  "idf.monitorPort": "/dev/ttyUSB0"
+  "idf.monitorPort": "/dev/ttyUSB0",
+  "python.defaultInterpreterPath": "${workspaceFolder}/hmi-django/venv/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "python-envs.terminal.autoActivationType": "command"
 }
