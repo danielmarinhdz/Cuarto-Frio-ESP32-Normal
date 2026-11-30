@@ -12,8 +12,10 @@ Versión: 4 sensores de temperatura (desde el 19 de noviembre de 2026).
 - **Topic:** `cuartofrio/datos`
 - **Broker:** Mosquitto en la laptop del HMI, puerto 1883 (la dirección se
   configura en el firmware con `idf.py menuconfig` → *Configuracion MQTT*).
-- **Frecuencia:** un mensaje cada ~2 a 3 segundos (2 s de espera más el tiempo
-  de leer los 4 sensores por RS485).
+- **Frecuencia:** los radares se leen cada 0.5 s y la temperatura cada 10 s.
+  Se publica un mensaje al instante cuando cambia la presencia, cuando hay una
+  lectura nueva de temperatura y, si nada cambia, cada 2 s. Entre lecturas de
+  temperatura, los mensajes repiten la última temperatura leída.
 - **Contenido:** un objeto JSON en una sola línea, en UTF-8.
 
 ## Ejemplo

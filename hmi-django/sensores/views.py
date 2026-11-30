@@ -94,7 +94,9 @@ def stream(request):
                 yield f"data: {json.dumps(lectura_a_dict(lectura))}\n\n"
             else:
                 yield ": keepalive\n\n"
-            time.sleep(1)
+            # Cada 0.25 s: la ESP32 lee los radares cada 0.5 s y publica al
+            # instante cuando cambia la presencia.
+            time.sleep(0.25)
 
     respuesta = StreamingHttpResponse(eventos(), content_type="text/event-stream")
     respuesta["Cache-Control"] = "no-cache"
