@@ -122,7 +122,7 @@ static void valores_sensor(const datos_temperatura_t *d, int i, float *temp, flo
 
 // Arma el JSON del topic cuartofrio/datos. El formato está documentado en
 // FORMATO_MQTT.md (raíz del repo): temp_N, hum_N y ok_N para cada sensor
-// (N = 1..NUM_SENSORES_TEMP, Secciones A a D) y presencia_1, presencia_2.
+// (N = 1..NUM_SENSORES_TEMP, Secciones A a D) y presencia_1 (único radar).
 void mqtt_publisher_enviar(const datos_temperatura_t *datos,
                            const datos_radar_t *radar)
 {
@@ -151,10 +151,8 @@ void mqtt_publisher_enviar(const datos_temperatura_t *datos,
     if (escritos >= 0 && largo + escritos < sizeof(msg)) {
         largo += escritos;
         bool p1 = radar != NULL && radar->presencia_detectada[0];
-        bool p2 = radar != NULL && radar->presencia_detectada[1];
         escritos = snprintf(msg + largo, sizeof(msg) - largo,
-                            "\"presencia_1\": %s, \"presencia_2\": %s}",
-                            p1 ? "true" : "false", p2 ? "true" : "false");
+                            "\"presencia_1\": %s}", p1 ? "true" : "false");
     }
 
     if (escritos < 0 || largo + escritos >= sizeof(msg)) {

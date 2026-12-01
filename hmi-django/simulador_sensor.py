@@ -52,8 +52,7 @@ try:
                 mensaje[f"temp_{n}"] = round(temperaturas[n], 1)
                 mensaje[f"hum_{n}"] = round(random.uniform(60, 75), 1)
                 mensaje[f"ok_{n}"] = True
-        mensaje["presencia_1"] = random.random() < 0.1   # Secciones A y B
-        mensaje["presencia_2"] = random.random() < 0.1   # Secciones C y D
+        mensaje["presencia_1"] = random.random() < 0.1   # único radar (todo el cuarto)
 
         client.publish(TOPIC, json.dumps(mensaje))
         print("Enviado:", mensaje)

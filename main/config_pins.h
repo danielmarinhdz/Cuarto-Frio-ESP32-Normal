@@ -5,7 +5,7 @@
 
 // --- Cantidad de sensores en el sistema ---
 #define NUM_SENSORES_TEMP   4
-#define NUM_RADARES         2
+#define NUM_RADARES         1
 
 // --- Bus RS485 para sensores XY-MD03 ---
 // Los 4 sensores comparten estos dos pines; cada uno se distingue por su
@@ -19,14 +19,14 @@
 #define PIN_RS485_TX        GPIO_NUM_33
 #define PIN_RS485_RX        GPIO_NUM_32
 
-// --- Pines de los radares HLK-LD2410C (salida OUT) ---
+// --- Pin del radar HLK-LD2410C (salida OUT) ---
+// Solo hay un radar de presencia (el segundo se descarto el 1 dic 2026).
 // No usar GPIO5 (ni otros pines de arranque/strapping): en algunas placas
 // tiene una pull-up externa, LED o CS de SD que le gana a la pull-down
 // interna y marca presencia sin sensor conectado (visto el 28 nov 2026).
 // Tampoco GPIO34-39: no tienen pull-down interna y quedarian flotando.
 // Tampoco GPIO12 (strapping: si esta en alto al arrancar la placa no bootea).
 #define PIN_RADAR_1         GPIO_NUM_26
-#define PIN_RADAR_2         GPIO_NUM_27
 
 // --- Indicador de estado en placa ---
 // La ESP32 normal no tiene GPIO48 ni LED RGB integrado. Se usa GPIO2, que en

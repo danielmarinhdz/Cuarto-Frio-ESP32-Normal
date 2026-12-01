@@ -14,7 +14,7 @@ MENSAJE_4 = {
     "temp_2": 4.1, "hum_2": 67.5, "ok_2": True,
     "temp_3": 0.0, "hum_3": 0.0, "ok_3": False,
     "temp_4": 4.4, "hum_4": 70.1, "ok_4": True,
-    "presencia_1": False, "presencia_2": True,
+    "presencia_1": True,
 }
 
 
@@ -31,7 +31,8 @@ class MensajeMqttTests(TestCase):
     def test_cuatro_sensores(self):
         c = mensaje_a_campos(MENSAJE_4)
         self.assertEqual((c["temp_4"], c["hum_4"], c["ok_4"]), (4.4, 70.1, True))
-        self.assertEqual((c["presencia_1"], c["presencia_2"]), (False, True))
+        self.assertTrue(c["presencia_1"])
+        self.assertNotIn("presencia_2", c)
 
     def test_ok_falso_guarda_vacio(self):
         c = mensaje_a_campos(MENSAJE_4)
@@ -48,8 +49,13 @@ class MensajeMqttTests(TestCase):
         self.assertFalse(c["ok_1"])
         self.assertFalse(c["ok_2"])
 
+    def test_firmware_viejo_con_presencia_2_se_ignora(self):
+        c = mensaje_a_campos({**MENSAJE_4, "presencia_2": True})
+        self.assertNotIn("presencia_2", c)
+        Lectura.objects.create(**c)
+
     def test_falta_presencia_es_invalido(self):
-        sin_presencia = {k: v for k, v in MENSAJE_4.items() if k != "presencia_2"}
+        sin_presencia = {k: v for k, v in MENSAJE_4.items() if k != "presencia_1"}
         with self.assertRaises(KeyError):
             mensaje_a_campos(sin_presencia)
 
@@ -93,15 +99,14 @@ class RetencionTests(TestCase):
 
 
 class PaginasTests(TestCase):
-    def test_panel_tiene_4_secciones_y_2_presencias(self):
+    def test_panel_tiene_4_secciones_y_1_presencia(self):
         html = self.client.get("/").content.decode()
         for n in (1, 2, 3, 4):
             self.assertIn(f'id="estado-sensor_{n}"', html)
         self.assertIn("Cuarto frío 1 - Sección D", html)
-        self.assertIn('id="presencia_2"', html)
-        # La presencia 1 va con A y B; la 2 con C y D
-        self.assertLess(html.index("Sección B"), html.index('id="presencia_1"'))
-        self.assertLess(html.index('id="presencia_1"'), html.index("Sección C"))
+        self.assertIn('id="presencia_1"', html)
+        self.assertNotIn("presencia_2", html)
+        self.assertIn("Secciones A a D", html)
 
     def test_base_de_datos_muestra_guiones_si_no_responde(self):
         crear()
@@ -115,11 +120,11 @@ class PaginasTests(TestCase):
         respuesta = self.client.get("/datos/csv/")
         lineas = b"".join(respuesta.streaming_content).decode("utf-8-sig").splitlines()
         encabezados = lineas[0].split(",")
-        self.assertEqual(len(encabezados), 1 + 4 * 2 + 2)
-        self.assertEqual(encabezados[-1], "Presencia - Secciones C y D")
+        self.assertEqual(len(encabezados), 1 + 4 * 2 + 1)
+        self.assertEqual(encabezados[-1], "Presencia - Secciones A a D")
         fila = lineas[1].split(",")
         self.assertEqual(fila[5:7], ["", ""])          # Sección C sin respuesta: vacío
-        self.assertEqual(fila[7:11], ["4.4", "70.1", "No", "Sí"])
+        self.assertEqual(fila[7:10], ["4.4", "70.1", "Sí"])
 
     def test_paginas_de_graficas_cargan(self):
         for url in ("/grafica/", "/historial/"):
