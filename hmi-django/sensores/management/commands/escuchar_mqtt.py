@@ -26,12 +26,12 @@ def mensaje_a_campos(datos):
 
     Un sensor solo cuenta como bien (ok) si el mensaje dice ok_N: true y trae
     temp_N y hum_N como números. Si no, sus valores se guardan vacíos.
-    Lanza KeyError si falta sensor_id, presencia_1 o presencia_2.
+    Lanza KeyError si falta sensor_id o presencia_1. Si llega presencia_2
+    (firmware viejo con 2 radares), se ignora.
     """
     campos = {
         "sensor_id": str(datos["sensor_id"]),
         "presencia_1": datos["presencia_1"] is True,
-        "presencia_2": datos["presencia_2"] is True,
     }
     for n in SENSORES:
         temp = numero(datos.get(f"temp_{n}"))

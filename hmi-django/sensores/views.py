@@ -27,13 +27,15 @@ NOMBRES_SENSORES = {
     for numero, seccion in NOMBRES_SECCIONES.items()
 }
 
-# Cada radar de presencia vigila la zona de dos secciones. En el panel se muestra
-# junto a ellas: número de presencia -> (zona que vigila, sensores de esa zona).
+# Hay un solo radar de presencia (presencia_1) y vigila todo el cuarto.
+# Número de presencia -> zona que vigila.
 ZONAS_PRESENCIA = {
-    1: ("Secciones A y B", (1, 2)),
-    2: ("Secciones C y D", (3, 4)),
+    1: "Secciones A a D",
 }
-NOMBRES_PRESENCIA = {numero: f"Presencia - {zona}" for numero, (zona, _) in ZONAS_PRESENCIA.items()}
+NOMBRES_PRESENCIA = {numero: f"Presencia - {zona}" for numero, zona in ZONAS_PRESENCIA.items()}
+
+# Filas del panel: 2 secciones de temperatura por fila.
+FILAS_PANEL = ((1, 2), (3, 4))
 
 
 # Nombres de los botones del panel; también son el título de cada página destino.
@@ -47,21 +49,14 @@ def contexto_nombres():
     return {
         "nombres": NOMBRES_SENSORES,
         "secciones": NOMBRES_SECCIONES,
-        "presencias": {numero: zona for numero, (zona, _) in ZONAS_PRESENCIA.items()},
+        "presencias": ZONAS_PRESENCIA,
         "botones": NOMBRES_BOTONES,
     }
 
 
-def grupos_panel():
-    """Filas del panel: cada una con sus sensores de temperatura y su presencia."""
-    return [
-        {
-            "presencia": numero,
-            "zona": zona,
-            "sensores": [(n, NOMBRES_SENSORES[n]) for n in sensores],
-        }
-        for numero, (zona, sensores) in ZONAS_PRESENCIA.items()
-    ]
+def sensores_panel():
+    """Sensores en el orden del panel: [(número, nombre), ...], fila por fila."""
+    return [(n, NOMBRES_SENSORES[n]) for fila in FILAS_PANEL for n in fila]
 
 def lectura_a_dict(lectura):
     """Lectura -> diccionario para el stream en vivo y la API (mismos nombres que
@@ -72,7 +67,6 @@ def lectura_a_dict(lectura):
         datos[f"hum_{n}"] = getattr(lectura, f"hum_{n}")
         datos[f"ok_{n}"] = getattr(lectura, f"ok_{n}")
     datos["presencia_1"] = lectura.presencia_1
-    datos["presencia_2"] = lectura.presencia_2
     datos["recibido_en"] = lectura.recibido_en.isoformat()
     return datos
 
@@ -104,7 +98,11 @@ def stream(request):
 
 
 def panel(request):
-    return render(request, "sensores/panel.html", {**contexto_nombres(), "grupos": grupos_panel()})
+    return render(request, "sensores/panel.html", {
+        **contexto_nombres(),
+        "sensores_panel": sensores_panel(),
+        "zona_presencia": ZONAS_PRESENCIA[1],
+    })
 
 MAX_TABLA = 100
 
@@ -251,7 +249,7 @@ def datos(request):
         {
             "recibido_en": l.recibido_en,
             "sensores": [(getattr(l, f"temp_{n}"), getattr(l, f"hum_{n}")) for n in SENSORES],
-            "presencias": [l.presencia_1, l.presencia_2],
+            "presencias": [l.presencia_1],
         }
         for l in pagina
     ]
@@ -299,14 +297,13 @@ def datos_csv(request):
         escritor = csv.writer(_Escritura())
         yield "﻿"  # marca para que Excel lea bien los acentos
         yield escritor.writerow(encabezados)
-        consulta = filas.values_list("recibido_en", *campos, "presencia_1", "presencia_2")
-        for momento, *valores, p1, p2 in consulta.iterator():
+        consulta = filas.values_list("recibido_en", *campos, "presencia_1")
+        for momento, *valores, p1 in consulta.iterator():
             local = momento - timedelta(minutes=desfase)
             yield escritor.writerow([
                 local.strftime("%Y-%m-%d %H:%M:%S"),
                 *valores,
                 si_no(p1),
-                si_no(p2),
             ])
 
     respuesta = StreamingHttpResponse(generar(), content_type="text/csv; charset=utf-8")

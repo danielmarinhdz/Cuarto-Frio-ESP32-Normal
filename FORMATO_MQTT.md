@@ -5,7 +5,7 @@ Si cambia el formato, se actualiza aquí primero y luego el firmware
 (`main/mqtt_publisher.c`), el HMI (`hmi-django/`) y el simulador
 (`hmi-django/simulador_sensor.py`).
 
-Versión: 4 sensores de temperatura (desde el 19 de noviembre de 2026).
+Versión: 4 sensores de temperatura y 1 radar de presencia (desde el 1 de diciembre de 2026).
 
 ## Dónde se publica
 
@@ -27,8 +27,7 @@ Versión: 4 sensores de temperatura (desde el 19 de noviembre de 2026).
   "temp_2": 4.1, "hum_2": 67.5, "ok_2": true,
   "temp_3": 0.0, "hum_3": 0.0,  "ok_3": false,
   "temp_4": 4.4, "hum_4": 70.1, "ok_4": true,
-  "presencia_1": false,
-  "presencia_2": true
+  "presencia_1": true
 }
 ```
 
@@ -43,8 +42,7 @@ valores no se deben usar.
 | `temp_N` | número | Temperatura del sensor N en °C, con 1 decimal. |
 | `hum_N` | número | Humedad relativa del sensor N en %, con 1 decimal. |
 | `ok_N` | `true` / `false` | `true` si el sensor N respondió con una lectura válida. |
-| `presencia_1` | `true` / `false` | Radar de presencia 1 (zona de las Secciones A y B). |
-| `presencia_2` | `true` / `false` | Radar de presencia 2 (zona de las Secciones C y D). |
+| `presencia_1` | `true` / `false` | Radar de presencia (único; vigila todo el cuarto, Secciones A a D). |
 
 N va de 1 a 4.
 
@@ -52,12 +50,14 @@ N va de 1 a 4.
 
 Los 4 son sensores XY-MD03 (temperatura y humedad) en el mismo bus RS485.
 
-| N | Dirección Modbus | Nombre en el HMI | Presencia que se muestra junto |
-|---|---|---|---|
-| 1 | 1 | Cuarto frío 1 - Sección A | Presencia 1 |
-| 2 | 2 | Cuarto frío 1 - Sección B | Presencia 1 |
-| 3 | 3 | Cuarto frío 1 - Sección C | Presencia 2 |
-| 4 | 4 | Cuarto frío 1 - Sección D | Presencia 2 |
+| N | Dirección Modbus | Nombre en el HMI |
+|---|---|---|
+| 1 | 1 | Cuarto frío 1 - Sección A |
+| 2 | 2 | Cuarto frío 1 - Sección B |
+| 3 | 3 | Cuarto frío 1 - Sección C |
+| 4 | 4 | Cuarto frío 1 - Sección D |
+
+El radar de presencia está en `PIN_RADAR_1` (GPIO26) de `main/config_pins.h`.
 
 Las direcciones están en `DIRECCIONES_TEMP` de `main/sensor_temp.c`.
 Los nombres del HMI están en `NOMBRES_SECCIONES` de `hmi-django/sensores/views.py`.
@@ -76,8 +76,9 @@ Los nombres del HMI están en `NOMBRES_SECCIONES` de `hmi-django/sensores/views.
    Secciones C y D.
 4. Si falta `temp_N` o `hum_N` (o no es un número), el sensor N se toma como
    `ok_N` falso aunque el mensaje diga `true`.
-5. Si falta `sensor_id`, `presencia_1` o `presencia_2`, o el JSON está mal
-   escrito, el HMI descarta el mensaje completo y lo anota en la terminal.
+5. Si falta `sensor_id` o `presencia_1`, o el JSON está mal escrito, el HMI
+   descarta el mensaje completo y lo anota en la terminal.
+6. Si llega `presencia_2` (firmware viejo con 2 radares), el HMI la ignora.
 
 ## Historial del formato
 
@@ -86,3 +87,7 @@ Los nombres del HMI están en `NOMBRES_SECCIONES` de `hmi-django/sensores/views.
   datos con los sensores 3 y 4 vacíos y en `ok` falso.
 - **19 de noviembre de 2026:** 4 sensores (`temp_1`…`temp_4`, `hum_1`…`hum_4`,
   `ok_1`…`ok_4`). Los sensores de presencia siguen siendo 2.
+- **1 de diciembre de 2026:** se descarta el radar de presencia 2. Solo se
+  manda `presencia_1`, que ahora vigila todo el cuarto. El HMI ya no guarda
+  `presencia_2` (la migración `0005_quitar_presencia_2` borra esa columna y sus
+  valores guardados).

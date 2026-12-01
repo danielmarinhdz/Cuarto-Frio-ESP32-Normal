@@ -75,8 +75,6 @@ static void imprimir_presencia(const datos_radar_t *radar)
 {
     printf("Sensor Presencia %d: %s\n", PIN_RADAR_1,
            radar->presencia_detectada[0] ? "detectada" : "no detectada");
-    printf("Sensor Presencia %d: %s\n", PIN_RADAR_2,
-           radar->presencia_detectada[1] ? "detectada" : "no detectada");
 }
 
 static void actualizar_led(esp_err_t err, const datos_temperatura_t *datos)

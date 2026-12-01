@@ -12,7 +12,7 @@ DIAS_RETENCION = 30
 
 
 class Lectura(models.Model):
-    """Un mensaje de la ESP32: 4 sensores de temperatura/humedad y 2 de presencia.
+    """Un mensaje de la ESP32: 4 sensores de temperatura/humedad y 1 de presencia.
 
     Si ok_N es falso, el sensor N no respondió: temp_N y hum_N quedan vacíos (None)
     y esa lectura no se usa en gráficas ni promedios. Las lecturas de cuando había
@@ -33,7 +33,6 @@ class Lectura(models.Model):
     hum_4 = models.FloatField(null=True, blank=True)
     ok_4 = models.BooleanField(default=False)
     presencia_1 = models.BooleanField()
-    presencia_2 = models.BooleanField()
     recibido_en = models.DateTimeField(auto_now_add=True, db_index=True)
 
 
