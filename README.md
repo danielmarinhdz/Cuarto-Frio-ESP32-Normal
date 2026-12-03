@@ -97,12 +97,30 @@ idf.py menuconfig
 En `menuconfig` hay que llenar dos menús:
 
 - **Example Connection Configuration:** nombre (SSID) y contraseña del WiFi.
+  En el mismo menú, **Maximum retry** debe quedar en `-1` (ver abajo).
 - **Configuracion MQTT → Broker URL:** dirección de la laptop con Mosquitto, por
   ejemplo `mqtt://192.168.0.80`. Para ver la IP de la laptop usa `hostname -I`
   en Linux o `ipconfig` en Windows.
 
 `sdkconfig` y `sdkconfig.defaults` no se suben a git porque guardan la
-contraseña del WiFi. Cada quien tiene su propia copia.
+contraseña del WiFi. Cada quien tiene su propia copia. Un ejemplo de
+`sdkconfig.defaults`:
+
+```
+CONFIG_BROKER_URL="mqtt://192.168.0.80:1883"
+CONFIG_EXAMPLE_CONNECT_WIFI=y
+CONFIG_EXAMPLE_WIFI_SSID="nombre_de_la_red"
+CONFIG_EXAMPLE_WIFI_PASSWORD="contraseña"
+CONFIG_EXAMPLE_WIFI_CONN_MAX_RETRY=-1
+```
+
+> **Importante: `CONFIG_EXAMPLE_WIFI_CONN_MAX_RETRY=-1`.** El valor de fábrica
+> es `6`. Con ese valor, si el WiFi se corta y fallan 7 reconexiones seguidas
+> (por ejemplo, porque el router tarda en volver), la ESP32 **deja de intentar
+> para siempre**. Sigue midiendo, pero ya no manda datos hasta que se
+> reinicia. Con `-1` reintenta sin límite. Si ya tenías un `sdkconfig`
+> generado, cambia el valor también ahí (o en `menuconfig`), porque
+> `sdkconfig.defaults` solo se aplica cuando `sdkconfig` no existe.
 
 ### Compilar, flashear y ver el monitor serie
 
@@ -127,6 +145,11 @@ En Linux, si no tienes permiso sobre el puerto, agrega tu usuario al grupo
   - y, si nada cambia, cada 2 s.
 - El WiFi y MQTT arrancan en segundo plano, así que los sensores funcionan
   aunque no haya red.
+- **Reconexión:** el WiFi no usa ahorro de energía y MQTT revisa la conexión
+  cada 30 s. Si un corte se arregla solo, la ESP32 se reconecta sin
+  intervención. Si pasan 5 minutos sin conexión MQTT, la ESP32 se reinicia
+  sola. Por eso, si la laptop con Mosquitto está apagada, la ESP32 se
+  reinicia cada 5 minutos; es normal.
 
 ### LED de estado (GPIO2)
 
@@ -264,6 +287,7 @@ Usan una base de datos temporal, así que no tocan `db.sqlite3`.
 |---|---|
 | El panel dice "sin comunicación" | ¿Está corriendo `escuchar_mqtt`? ¿Llegan mensajes en `mosquitto_sub`? |
 | La ESP32 no se conecta al broker | La IP en `menuconfig` (Broker URL), la configuración `listener 1883 0.0.0.0` de Mosquitto, el firewall y que la ESP32 y la laptop estén en la misma red |
+| Los datos dejan de llegar después de un rato y vuelven al desconectar y conectar la ESP32 | Que `CONFIG_EXAMPLE_WIFI_CONN_MAX_RETRY` sea `-1` en `sdkconfig` (ver [Configuración](#configuración-una-sola-vez)). Con el monitor serie conectado, el mensaje `Wi-Fi disconnected <código>` dice la causa del corte |
 | Una sección sale "Sensor desconectado" | El cableado A/B del bus, la dirección Modbus del sensor y su alimentación |
 | Ningún sensor responde (LED parpadeo rápido) | TX/RX invertidos entre la ESP32 y el módulo RS485 (GPIO33 → RX, GPIO32 → TX) |
 | La presencia siempre está activa sin nadie | El pin del radar (ver las notas de [config_pins.h](main/config_pins.h)) y la sensibilidad del LD2410C |

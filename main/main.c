@@ -7,6 +7,7 @@
 #include "mqtt_publisher.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -24,6 +25,10 @@
 // temperatura y, si nada cambia, cada PERIODO_LATIDO_MS (el dashboard marca
 // "sin comunicacion" si pasan mas de 10 s sin mensajes).
 #define PERIODO_LATIDO_MS  2000
+// Red de seguridad: si pasa este tiempo sin conexion MQTT (WiFi caido que no
+// se recupera, fallo al arrancar el WiFi, etc.) se reinicia la ESP32, que es
+// lo mismo que desconectar y conectar la power bank.
+#define MAX_SIN_MQTT_MS    (5 * 60 * 1000)
 
 static const char *TAG = "APP";
 
@@ -177,6 +182,7 @@ void app_main(void)
     datos_radar_t radar_anterior = {0};
     bool primera_vuelta = true;
     TickType_t ultimo_envio = xTaskGetTickCount();
+    TickType_t ultima_vez_conectado = xTaskGetTickCount();
 
     while (1) {
         datos_radar_t datos_radar = {0};
@@ -220,6 +226,14 @@ void app_main(void)
             (temp_nueva || cambio_presencia || toca_latido)) {
             mqtt_publisher_enviar(&datos_temp, &datos_radar);
             ultimo_envio = ahora;
+        }
+
+        if (mqtt_publisher_conectado()) {
+            ultima_vez_conectado = ahora;
+        } else if ((ahora - ultima_vez_conectado) >= pdMS_TO_TICKS(MAX_SIN_MQTT_MS)) {
+            ESP_LOGE(TAG, "%d min sin conexion MQTT; reiniciando la ESP32",
+                     MAX_SIN_MQTT_MS / 60000);
+            esp_restart();
         }
 
         vTaskDelay(pdMS_TO_TICKS(PERIODO_RADAR_MS));
