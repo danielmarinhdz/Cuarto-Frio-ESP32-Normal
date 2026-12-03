@@ -5,6 +5,7 @@
 #include "esp_netif.h"
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_wifi.h"
 #include "mqtt_client.h"
 #include "protocol_examples_common.h"
 
@@ -69,8 +70,21 @@ esp_err_t mqtt_publisher_init(void)
         return err;
     }
 
+    // Sin ahorro de energia del WiFi: con el modo por defecto (modem sleep)
+    // el radio se duerme entre beacons y algunos routers terminan sacando a
+    // la ESP32 de la red. Ademas, el consumo extra ayuda a que la power bank
+    // no se apague por "carga baja".
+    err = esp_wifi_set_ps(WIFI_PS_NONE);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "No se pudo desactivar el ahorro de energia del WiFi: %s",
+                 esp_err_to_name(err));
+    }
+
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = CONFIG_BROKER_URL,
+        // Por defecto son 120 s: con 30 s se detecta antes un enlace muerto
+        // y el cliente se reconecta solo.
+        .session.keepalive = 30,
     };
     client = esp_mqtt_client_init(&cfg);
     if (client == NULL) {
@@ -94,6 +108,11 @@ esp_err_t mqtt_publisher_init(void)
         client = NULL;
     }
     return err;
+}
+
+bool mqtt_publisher_conectado(void)
+{
+    return mqtt_conectado;
 }
 
 static void valores_sensor(const datos_temperatura_t *d, int i, float *temp, float *hum, bool *ok)
